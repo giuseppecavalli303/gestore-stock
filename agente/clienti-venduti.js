@@ -86,6 +86,9 @@ function contatti(v, cognome) {
 // Le prenotazioni nuove arrivano con la stampa del mattino prima che si rifaccia l'esportazione da CROSS: dalla stampa
 // si prendono cliente (nome cifrato, si legge con la chiave dei nomi), data, modello e targa. Restano in
 // agente/clienti-stampe.json (locale) anche quando l'auto esce dallo stock, finche' CROSS non le ha.
+// clienti che Giuseppe ha chiesto di togliere dalla sua lista (file locale, in .gitignore): {"nomi": ["COGNOME NOME", ...]}
+const ESCLUSI = path.join(DIR, 'clienti-esclusi.json');
+const esclusi = () => new Set(fs.existsSync(ESCLUSI) ? JSON.parse(fs.readFileSync(ESCLUSI, 'utf8')).nomi.map(chiaveNome) : []);
 const MEMORIA = path.join(DIR, 'clienti-stampe.json');
 function decifra(x, chiave) {
   const b = Buffer.from(x, 'base64');
@@ -308,6 +311,7 @@ async function main() {
     const p = await b.newPage();
     for (const k of venditori) {
       const d = prepara(righe, cache, k, mio ? dalleStampe(k) : null);
+      if (mio) { const no = esclusi(); d.clienti = d.clienti.filter(c => !no.has(chiaveNome(c.nome))); }
       const base = path.join(out, mio ? 'I miei clienti' : `Clienti ${d.venditore}`);
       fs.writeFileSync(base + '.html', html(d, oggi));
       await p.goto('file:///' + (base + '.html').replace(/\\/g, '/'), { waitUntil: 'networkidle0' });
