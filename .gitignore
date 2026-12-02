@@ -55,3 +55,6 @@ agente/cartelli-dotazioni.json
 
 # acquirenti della vendita multipla (dati di clienti)
 agente/contratto-*.json
+
+# pratiche di finanziamento Volkswagen Bank (dati veri, restano sul PC)
+agente/finanziamenti-vwfs.json
