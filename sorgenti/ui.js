@@ -352,8 +352,13 @@
     $('dCopy').onclick = () => copy(c.targa, 'Targa copiata');
     $('dShare').onclick = () => condividi(c);
     if ($('dCartello')) $('dCartello').onclick = () => stampaCartello(c);
-    // dati per il Cruscotto personale: la password e il salvataggio stanno li', non qui (questo codice e' pubblico)
-    if ($('dVenduto')) $('dVenduto').onclick = () => copy(['Ho venduto: ' + c.targa, `${c.brand} ${c.family}`.trim(), c.prezzo ? 'totale ' + eur(c.prezzo) : '', c.pp ? 'passaggio ' + eur(c.pp) : ''].filter(Boolean).join(' | '), 'Dati copiati: incollali nel Cruscotto');
+    // dati per il Cruscotto personale di Giuseppe, solo dopo la password: il salvataggio nel file vendite sta li'
+    if ($('dVenduto')) $('dVenduto').onclick = async () => {
+      const pin = await chiediPassword();
+      if (pin == null) return;
+      if (!(await passwordVendutoOk(pin))) { toast('Password sbagliata', true); return; }
+      copy(['Ho venduto: ' + c.targa, `${c.brand} ${c.family}`.trim(), c.prezzo ? 'totale ' + eur(c.prezzo) : '', c.pp ? 'passaggio ' + eur(c.pp) : ''].filter(Boolean).join(' | '), 'Dati copiati: incollali nel Cruscotto');
+    };
     if ($('dContratto')) $('dContratto').onclick = () => window.open('contratto.html#' + encodeURIComponent(c.targa), '_blank');
     if ($('dCartaceo')) $('dCartaceo').onclick = () => contrattoCartaceo(c);
     if ($('dBack')) $('dBack').onclick = () => mostraAI(S.aiUltimo);
@@ -750,6 +755,34 @@
 
   let toastT;
   function toast(msg, err) { const t = $('toast'); t.textContent = msg; t.classList.toggle('err', !!err); t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), err ? 6000 : 2800); }
+  // password del tasto "Ho venduto": qui c'e' solo un'impronta lenta (PBKDF2), mai la password
+  const VENDUTO_SALE = '82ac3de1b81c9f7e7b4b1eebd08e26c3';
+  const VENDUTO_IMPRONTA = '8418bb20ac1364402eb34abc1b46fe5f986528f2de0c4352aa44410fd4bb301c';
+  async function passwordVendutoOk(pin) {
+    try {
+      const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pin).trim()), 'PBKDF2', false, ['deriveBits']);
+      const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(VENDUTO_SALE), iterations: 300000 }, k, 256);
+      return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('') === VENDUTO_IMPRONTA;
+    } catch (e) { return false; }
+  }
+  function chiediPassword() {
+    return new Promise(res => {
+      const d = document.createElement('dialog');
+      d.setAttribute('aria-label', 'Password per Ho venduto');
+      d.style.cssText = 'border:1px solid var(--line,#ccc);border-radius:14px;padding:18px;background:var(--solid,#fff);color:var(--ink,#111);max-width:320px;width:calc(100vw - 48px)';
+      d.innerHTML = '<form method="dialog" style="display:grid;gap:12px"><label style="display:grid;gap:6px">Password per "Ho venduto"<input type="password" inputmode="numeric" autocomplete="off" style="font:inherit;font-size:16px;min-height:44px;padding:0 10px;border-radius:8px;border:1px solid var(--line,#ccc)"></label><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" value="no" class="btn btn-ghost btn-sm">Annulla</button><button value="ok" class="btn btn-primary btn-sm">OK</button></div></form>';
+      document.body.appendChild(d);
+      const inp = d.querySelector('input');
+      let fatto = false;
+      const fine = ok => { if (fatto) return; fatto = true; const v = ok ? inp.value : null; try { d.close(); } catch (e) {} d.remove(); res(v); };
+      d.querySelector('form').addEventListener('submit', e => { e.preventDefault(); fine(e.submitter ? e.submitter.value === 'ok' : true); });
+      inp.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); });
+      d.querySelector('button[value=no]').addEventListener('click', () => fine(false));
+      d.addEventListener('cancel', e => { e.preventDefault(); fine(false); });
+      d.addEventListener('close', () => fine(d.returnValue === 'ok'));
+      d.showModal(); inp.focus();
+    });
+  }
   function copy(text, ok) {
     const fallback = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); let done = false; try { done = document.execCommand('copy'); } catch (e) {} ta.remove(); toast(done ? ok : 'Copia non riuscita in questa finestra', !done); };
     try { navigator.clipboard.writeText(text).then(() => toast(ok), fallback); } catch (e) { fallback(); }
