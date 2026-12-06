@@ -58,3 +58,4 @@ agente/contratto-*.json
 
 # pratiche di finanziamento Volkswagen Bank (dati veri, restano sul PC)
 agente/finanziamenti-vwfs.json
+agente/compleanni-in-calendario.json

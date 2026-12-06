@@ -31,6 +31,9 @@ const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g,
 // "700 ROSSI MARIO (620) -- CANCELLATO --" e "Mario Rossi" (stampa) -> stessa chiave "MARIO ROSSI" (parole ordinate)
 const pulisci = s => (s || '').replace(/^\d+\s+/, '').replace(/\(\d+\)/g, '').replace(/--\s*CANCELLATO\s*--/i, '').replace(/\s+/g, ' ').trim().toUpperCase();
 const chiaveNome = s => pulisci(s).split(' ').filter(Boolean).sort().join(' ');
+const MESI = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+const compleannoTesto = n => (n ? `${n.giorno} ${MESI[n.mese - 1]}` : '');
+const pad2 = x => String(x).padStart(2, '0');
 const titolo = s => s.toLowerCase().replace(/(^|[\s'])\S/g, m => m.toUpperCase());
 
 function leggi() {
@@ -164,7 +167,7 @@ function html(d, oggi) {
   const nAuto = d.clienti.reduce((s, c) => s + c.auto.length, 0);
   const piu = d.clienti.filter(c => c.auto.length > 1).length;
   const righe = d.clienti.map(c => c.auto.map((a, i) => `<tr class="${i ? 'seg' : 'cli'}">
-    ${i ? '<td></td><td></td>' : `<td class="nome">${esc(c.nome)}${c.auto.length > 1 ? ` <span class="n">${c.auto.length} auto</span>` : ''}${indirizzoTesto(c.indirizzo) ? `<div class="ind">${esc(indirizzoTesto(c.indirizzo))}</div>` : ''}</td><td>${c.tel.map(esc).join('<br>') || '<span class="manca">manca</span>'}${c.mail.length ? `<div class="mail">${c.mail.map(esc).join('<br>')}</div>` : ''}</td>`}
+    ${i ? '<td></td><td></td>' : `<td class="nome">${esc(c.nome)}${c.auto.length > 1 ? ` <span class="n">${c.auto.length} auto</span>` : ''}${indirizzoTesto(c.indirizzo) ? `<div class="ind">${esc(indirizzoTesto(c.indirizzo))}</div>` : ''}${c.compleanno ? `<div class="ind">Compleanno: ${compleannoTesto(c.compleanno)}</div>` : ''}</td><td>${c.tel.map(esc).join('<br>') || '<span class="manca">manca</span>'}${c.mail.length ? `<div class="mail">${c.mail.map(esc).join('<br>')}</div>` : ''}</td>`}
     <td class="data">${it(a.data)}</td><td>${esc(a.modello)}${a.altro ? ' <span class="alt">*</span>' : ''}${a.nuova ? ' <span class="nuo">nuova</span>' : ''}</td><td class="targa">${esc(a.targa)}</td></tr>`).join('')).join('');
   const senza = d.senza.length ? `<h2>Vendite nelle stampe senza dati cliente in CROSS (${d.senza.length})</h2>
     <p class="nota">La stampa dello stock le segna a questo venditore, ma in CROSS non c'è una proposta d'acquisto con questa targa vicino a quella data: per le auto con il telaio al posto della targa (estero, km 0) in CROSS c'è la targa italiana, che la stampa non conosce. Le più recenti potrebbero non avere ancora la proposta.</p>
@@ -245,9 +248,9 @@ const indirizzoTesto = a => (a && (a.via || a.loc) ? [titolo(a.via), [a.cap, tit
 function excelHtml(d) {
   const r = d.clienti.map(c => c.auto.map((a, i) => `<tr>
     <td style="font-weight:${i ? 400 : 700}">${i ? '' : esc(c.nome)}</td><td style="mso-number-format:'\\@'">${i ? '' : esc(c.tel.join(' / '))}</td><td>${i ? '' : esc(c.mail.join(' / '))}</td><td>${i ? '' : esc(indirizzoTesto(c.indirizzo))}</td>
-    <td>${i ? '' : c.auto.length}</td><td style="mso-number-format:'dd\\/mm\\/yyyy'">${it(a.data)}</td><td style="mso-number-format:'dd\\/mm\\/yyyy'">${it(a.consegna)}</td><td>${esc(a.modello)}</td><td>${esc(a.targa)}</td><td>${a.altro ? 'altro venditore in CROSS' : a.nuova ? 'nuova: dalla stampa, telefono da CROSS' : ''}</td><td>${esc(zonaDi(c.indirizzo).zona)}</td><td>${esc(zonaDi(c.indirizzo).gruppo)}</td></tr>`).join('')).join('');
+    <td>${i ? '' : c.auto.length}</td><td style="mso-number-format:'dd\\/mm\\/yyyy'">${it(a.data)}</td><td style="mso-number-format:'dd\\/mm\\/yyyy'">${it(a.consegna)}</td><td>${esc(a.modello)}</td><td>${esc(a.targa)}</td><td>${a.altro ? 'altro venditore in CROSS' : a.nuova ? 'nuova: dalla stampa, telefono da CROSS' : ''}</td><td>${esc(zonaDi(c.indirizzo).zona)}</td><td>${esc(zonaDi(c.indirizzo).gruppo)}</td><td>${i || !c.compleanno ? '' : compleannoTesto(c.compleanno)}</td></tr>`).join('')).join('');
   return `<html><head><meta charset="utf-8"></head><body><table>
-  <tr style="font-weight:700;background:#dde6f3"><td>Cliente</td><td>Telefono</td><td>Email</td><td>Indirizzo</td><td>Auto comprate</td><td>Data acquisto</td><td>Data consegna</td><td>Modello</td><td>Targa</td><td>Nota</td><td>Zona</td><td>Quartiere / comune</td></tr>${r}</table></body></html>`;
+  <tr style="font-weight:700;background:#dde6f3"><td>Cliente</td><td>Telefono</td><td>Email</td><td>Indirizzo</td><td>Auto comprate</td><td>Data acquisto</td><td>Data consegna</td><td>Modello</td><td>Targa</td><td>Nota</td><td>Zona</td><td>Quartiere / comune</td><td>Compleanno</td></tr>${r}</table></body></html>`;
 }
 
 // File contatti per l'iPhone (vCard 3.0, UTF-8): nome e cognome, telefoni, email, indirizzo (quando l'esportazione
@@ -265,6 +268,7 @@ function vcard(d) {
     c.mail.forEach(x => r.push('EMAIL;TYPE=INTERNET:' + e(x)));
     const a = c.indirizzo;
     if (a && (a.via || a.loc)) r.push(`ADR;TYPE=HOME:;;${e(t(a.via))};${e(t(a.loc))};${e(a.prov.toUpperCase())};${e(a.cap)};Italia`);
+    if (c.compleanno) r.push(`BDAY:${c.compleanno.anno}-${pad2(c.compleanno.mese)}-${pad2(c.compleanno.giorno)}`);
     r.push('NOTE:' + e('Cliente Valentino Automobili: ' + c.auto.map(x => `${x.modello} (${it(x.data)}${x.targa ? ', ' + x.targa : ''})`).join(' · ')));
     r.push('CATEGORIES:Clienti Valentino', 'END:VCARD');
     return r.join('\r\n');
@@ -311,7 +315,15 @@ async function main() {
     const p = await b.newPage();
     for (const k of venditori) {
       const d = prepara(righe, cache, k, mio ? dalleStampe(k) : null);
-      if (mio) { const no = esclusi(); d.clienti = d.clienti.filter(c => !no.has(chiaveNome(c.nome))); }
+      if (mio) {
+        const no = esclusi(); d.clienti = d.clienti.filter(c => !no.has(chiaveNome(c.nome)));
+        // compleanni dal codice fiscale dell'ultima esportazione CROSS dei compleanni (agente/compleanni-clienti.js)
+        const cc = require('./compleanni-clienti.js');
+        if (cc.prendiEsportazione()) console.log('Presa la nuova esportazione dei compleanni da CROSS');
+        const cmp = cc.compleanniPerNome();
+        for (const c of d.clienti) c.compleanno = [c.nome, ...c.auto.map(a => a.intest || '')].map(x => cmp.get(chiaveNome(cc.senzaTitoli(x)))).find(Boolean) || null;
+        d.conCompleanno = d.clienti.filter(c => c.compleanno).length;
+      }
       const base = path.join(out, mio ? 'I miei clienti' : `Clienti ${d.venditore}`);
       fs.writeFileSync(base + '.html', html(d, oggi));
       await p.goto('file:///' + (base + '.html').replace(/\\/g, '/'), { waitUntil: 'networkidle0' });
@@ -328,7 +340,7 @@ async function main() {
       excel.push([base + '-excel.html', base + '.xlsx']);
       if (mio) fs.writeFileSync(base + '.vcf', vcard(d));
       const nAuto = d.clienti.reduce((s, c) => s + c.auto.length, 0);
-      fatti.push(`${d.venditore}: ${d.clienti.length} clienti, ${nAuto} auto (${d.altre} con altro venditore in CROSS, ${d.nuove} nuove dalla stampa), ${d.senza.length} senza dati`);
+      fatti.push(`${d.venditore}: ${d.clienti.length} clienti${d.conCompleanno != null ? ` (${d.conCompleanno} con compleanno)` : ''}, ${nAuto} auto (${d.altre} con altro venditore in CROSS, ${d.nuove} nuove dalla stampa), ${d.senza.length} senza dati`);
     }
   } finally { await b.close(); }
   salvaXlsx(excel);

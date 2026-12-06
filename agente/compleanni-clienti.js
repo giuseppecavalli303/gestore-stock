@@ -8,7 +8,11 @@
 //   "Compleanni clienti.pdf"  l'elenco mese per mese
 // Ogni evento ha un UID fisso: reimportando il file aggiornato non si creano doppioni.
 // I clienti in agente/clienti-esclusi.json non escono, come nella lista serale.
-// Uso: node agente/compleanni-clienti.js [--drive "G:\Il mio Drive\lavoro\Clienti venduti"]
+// Clienti nuovi: --nuovi scrive anche "Compleanni nuovi.ics" con i soli compleanni non ancora nel calendario
+// (memoria in agente/compleanni-in-calendario.json, locale); dopo l'importazione --segna li segna come fatti.
+// Un'esportazione nuova con la colonna del codice fiscale in c:\cross2\temp\export.txt viene presa da sola.
+// La lista serale (clienti-venduti.js --mio) usa compleanniPerNome() per scrivere il compleanno accanto al cliente.
+// Uso: node agente/compleanni-clienti.js [--nuovi] [--segna] [--drive "G:\Il mio Drive\lavoro\Clienti venduti"]
 
 const fs = require('fs');
 const path = require('path');
@@ -18,6 +22,19 @@ const { stampaPdf } = require('./stampa-pdf.js');
 
 const DIR = __dirname;
 const FILE = path.join(DIR, 'cross-compleanni.txt');
+const MEMORIA = path.join(DIR, 'compleanni-in-calendario.json');
+
+// prende l'ultima esportazione di CROSS se e' quella dei compleanni (ha il codice fiscale) ed e' piu' nuova
+function prendiEsportazione() {
+  const src = 'c:/cross2/temp/export.txt';
+  try {
+    if (fs.statSync(src).mtimeMs <= (fs.existsSync(FILE) ? fs.statSync(FILE).mtimeMs : 0)) return false;
+    const h = fs.readFileSync(src, 'utf8').split(/\r?\n/, 1)[0];
+    if (!h.includes("CL della prop.d'acq. - codice fiscale") || !h.includes("Data prop.d'acq.")) return false;
+    fs.copyFileSync(src, FILE);
+    return true;
+  } catch (e) { return false; }
+}
 const OUT = path.join(DIR, 'rapporti');
 const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
 
@@ -148,12 +165,44 @@ function html(lista, ditte, esclusi) {
   ${corpo}</body></html>`;
 }
 
+// nome del cliente (chiave di clienti-venduti.js) -> { giorno, mese, anno }; vuoto se manca l'esportazione
+function compleanniPerNome() {
+  const m = new Map();
+  if (!fs.existsSync(FILE)) return m;
+  for (const v of leggi()) {
+    const n = nascita(v.cf);
+    if (!n) continue;
+    for (const k of [v.chiave, chiaveNome(v.nome)]) if (k && !m.has(k)) m.set(k, n);
+  }
+  return m;
+}
+
+const memoria = () => new Set(fs.existsSync(MEMORIA) ? JSON.parse(fs.readFileSync(MEMORIA, 'utf8')).cf : []);
+const salvaMemoria = cf => fs.writeFileSync(MEMORIA, JSON.stringify({ nota: 'codici fiscali dei clienti già nel calendario Compleanni clienti (riservato, non va nel repo)', aggiornato: new Date().toISOString().slice(0, 10), cf: [...cf].sort() }, null, 1));
+
 async function main() {
+  if (prendiEsportazione()) console.log('Presa la nuova esportazione dei compleanni da CROSS');
   const { lista, ditte, esclusi } = clienti();
+  if (process.argv.includes('--segna')) {
+    const gia = memoria();
+    const nuovi = lista.filter(p => !gia.has(p.cf));
+    lista.forEach(p => gia.add(p.cf));
+    salvaMemoria(gia);
+    console.log(`${nuovi.length} compleanni segnati come gia' nel calendario`);
+    return;
+  }
   fs.mkdirSync(OUT, { recursive: true });
   const fIcs = path.join(OUT, 'Compleanni clienti.ics');
   const fPdf = path.join(OUT, 'Compleanni clienti.pdf');
   fs.writeFileSync(fIcs, ics(lista));
+  const fNuovi = path.join(OUT, 'Compleanni nuovi.ics');
+  let nuovi = [];
+  if (process.argv.includes('--nuovi')) {
+    const gia = memoria();
+    nuovi = lista.filter(p => !gia.has(p.cf));
+    if (nuovi.length) fs.writeFileSync(fNuovi, ics(nuovi)); else if (fs.existsSync(fNuovi)) fs.unlinkSync(fNuovi);
+    console.log(`COMPLEANNI NUOVI: ${nuovi.length}${nuovi.length ? ' (da importare: ' + fNuovi + ')' : ''}`);
+  }
   const tmp = path.join(OUT, 'compleanni-tmp.html');
   fs.writeFileSync(tmp, html(lista, ditte, esclusi));
   await stampaPdf(tmp, fPdf);
@@ -170,4 +219,5 @@ async function main() {
 }
 
 if (require.main === module) main().catch(e => { console.error(e.message); process.exit(1); });
-module.exports = { nascita };
+const senzaTitoli = s => { s = String(s || '').replace(/^\d+\s+/, '').trim(); while (TITOLO.test(s)) s = s.replace(TITOLO, '').trim(); return s; };
+module.exports = { nascita, compleanniPerNome, prendiEsportazione, senzaTitoli };
