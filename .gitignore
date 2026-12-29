@@ -41,6 +41,7 @@ agente/clienti-stampe.json
 agente/clienti-esclusi.json
 agente/promo-vendute.json
 agente/offerta-settimana.json
+agente/bollini-cache.json
 agente/storico-lungo-cache.json
 agente/promo-destinatari.txt
 agente/vendite-escluse.json

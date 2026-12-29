@@ -55,6 +55,7 @@ function annuncio(v) {
     colore: [get('colorExt'), get('colorType')].filter(Boolean).join(' '), interni: [get('colorInt'), get('tapestry')].filter(Boolean).join(' '),
     neopatentati: !!get('novice'), garanzia: +get('warrantyMonth') > 0 ? +get('warrantyMonth') : 0, certificato: get('seal_name') || '',
     giro360: get('image360LinkClosedDoors') || '', video: get('video') || '', url, foto: foto.slice(0, 20),
+    copertina: ((get('imageList') || [])[0] || {}).image400 || '',          // prima foto del sito: porta i bollini (agente/bollini.js)
     ...dettagliAnnuncio(v),
     vin: /^[A-HJ-NPR-Z0-9]{17}$/.test(String(get('vin') || '').toUpperCase()) ? String(get('vin')).toUpperCase() : ''   // telaio, quando il sito lo pubblica
   };
@@ -73,6 +74,7 @@ async function scarica() {
   if (perId.size < (prima.totalResults || 0)) aggiungi((await pagina('')).vehicles);
   const unici = [...perId.values()];
   await galleriaCompleta(unici);
+  try { await require('./bollini').bollini(unici); } catch (e) { console.log('Bollini delle foto non letti: ' + e.message); }
   return { aggiornato: new Date().toISOString(), dichiarati: prima.totalResults, annunci: unici };
 }
 
