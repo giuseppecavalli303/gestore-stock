@@ -201,8 +201,8 @@ try {
             $p = Esegui 'node agente\posta.js riepilogo avvisi'
             if ($p.Codice -ne 0) { Scrivi $p.Testo } else { InviaPosta; SegnaStato 'riepilogo' $giorno }
         }
-        # promo PROMO - NO SCONTO: riepilogo vendute inviato a Sfregola e Valentino (una al giorno)
-        if ($pubblicata -and (LeggiStato).promo -ne $giorno -and (Test-Path (Join-Path $repo 'data\promo.json'))) {
+        # OFFERTA DELLA SETTIMANA (dal 29/12/2026, prima PROMO - NO SCONTO): vendute e libere, a Sfregola e Valentino (una al giorno)
+        if ($pubblicata -and (LeggiStato).promo -ne $giorno) {
             $p = Esegui 'node agente\posta.js promo'
             Scrivi $p.Testo
             if ($p.Codice -eq 0) { InviaPosta; SegnaStato 'promo' $giorno }

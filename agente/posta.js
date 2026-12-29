@@ -157,84 +157,103 @@ function avvisi() {
 }
 
 /* ---------- allarmi a te ---------- */
-/* ---------- promo PROMO - NO SCONTO: riepilogo delle vendute per la proprieta' ----------
-   Parte da sola ogni mattina con la stampa nuova (chiesto da Giuseppe il 10/11/2026).
-   Lo sconto e' il confronto tra il prezzo in stampa e il prezzo promo del giorno di partenza:
+/* ---------- OFFERTA DELLA SETTIMANA: situazione per la proprieta' ----------
+   Parte da sola ogni mattina con la stampa nuova. Dal 29/12/2026 (richiesta di Sfregola tramite Giuseppe) segue le auto
+   che sul sito hanno "OFFERTA DELLA SETTIMANA" nella descrizione (non scontabili) al posto della vecchia PROMO - NO SCONTO.
+   Ogni auto e' ricordata dal primo giorno in cui la vedo in offerta (agente/offerta-settimana.json), cosi' resta in elenco
+   anche quando, prenotata, sparisce dal sito o esce dallo stock.
+   Lo sconto e' il confronto tra il prezzo in stampa e quello del giorno in cui l'auto e' entrata in offerta:
    il prezzo del contratto non e' nella stampa, quindi uno sconto fatto solo a contratto qui non si vede. */
-// destinatari della mail promo: nel file agente/promo-destinatari.txt (resta sul PC, il progetto e' pubblico), uno per riga
+// destinatari della mail: nel file agente/promo-destinatari.txt (resta sul PC, il progetto e' pubblico), uno per riga
 const PROMO_A = (() => { try { const l = fs.readFileSync(qui('promo-destinatari.txt'), 'utf8').split(/\r?\n/).map(x => x.trim()).filter(x => /^[^@\s#]+@[^@\s]+$/.test(x)); if (l.length) return l.join('; '); } catch (e) {} return 'matteo.sfregola@valentinoautomobili.it'; })();
 function promo() {
-  const pr = leggi(dati('promo.json'), null);
-  if (!pr || !Array.isArray(pr.targhe) || !pr.targhe.length) { console.log('Nessuna promo attiva.'); return; }
-  const { cur, sto } = caricaStock();
-  const day = cur.meta.day, inizio = pr.aggiornato, P = new Set(pr.targhe);
-  const memF = qui('promo-vendute.json'), primoGiro = !fs.existsSync(memF), mem = leggi(memF, {});
-  const storia = (sto && (sto.auto || sto)) || {};
-  const prezzoPromo = t => {
-    const p = (storia[t] && storia[t].p) || [];
-    const fino = p.filter(x => x[0] <= inizio);
-    return (fino.length ? fino[fino.length - 1] : p[0] || [])[1] || 0;
-  };
+  const { cur } = caricaStock();
+  const day = cur.meta.day;
+  const memF = qui('offerta-settimana.json'), mem = leggi(memF, {});
   const presenti = new Map(cur.cars.map(c => [c.targa, c]));
-  // prenotate o vendute dalla partenza della promo: le ricordo, cosi' restano in elenco anche quando escono dallo stock
+  const venduta = c => !c.free && (c.booked || c.st >= 1);
+  const info = c => ({ auto: `${c.brand} ${c.family}`, modello: c.modello, ubic: c.ubic || c.ingresso || '', prezzo: c.prezzo });
+  // auto in offerta oggi: nuove in memoria con il prezzo di oggi come riferimento
   for (const c of cur.cars) {
-    if (!P.has(c.targa) || !(c.booked || c.st >= 1)) continue;
-    if (c.dataPren && c.dataPren <= inizio) continue;      // prenotate il giorno di partenza: prima che la promo fosse comunicata (deciso da Giuseppe l'11/11)
-    // "dal" = primo giorno in cui la stampa la mostra prenotata dopo la partenza della promo (dallo storico)
-    const s = ((storia[c.targa] && storia[c.targa].s) || []).filter(x => x[0] >= inizio && x[1] !== 'Libera');
-    const m = mem[c.targa] || (mem[c.targa] = { dal: s.length ? s[0][0] : primoGiro ? c.dataPren || inizio : day });
-    Object.assign(m, { auto: `${c.brand} ${c.family}`, modello: c.modello, vend: c.vend || m.vend || '', pren: c.dataPren || m.pren || '', prezzo: c.prezzo, stato: etichetta(c), promo: prezzoPromo(c.targa) });
+    if (!(c.web && c.web.settimana)) continue;
+    const m = mem[c.targa] || (mem[c.targa] = { dal: day, rif: c.prezzo });
+    Object.assign(m, info(c), { visto: day });
   }
-  for (const t of Object.keys(mem)) {
+  for (const [t, m] of Object.entries(mem)) {
     const c = presenti.get(t);
-    if (!c) mem[t].stato = 'Uscita dallo stock (consegnata)';
-    else if (c.free) delete mem[t];                     // prenotazione annullata: torna libera
+    if (!c) { if (m.venduta) m.stato = 'Consegnata'; else delete mem[t]; continue; }   // uscita senza prenotazione vista: non la conto
+    if (venduta(c)) {
+      if (!m.venduta) m.venduta = day;
+      Object.assign(m, info(c), { vend: c.vend || m.vend || '', pren: c.dataPren || m.pren || '', stato: etichetta(c) });
+    } else {
+      delete m.venduta; delete m.vend; delete m.pren; delete m.stato;          // libera (o prenotazione annullata)
+      if (m.visto !== day) delete mem[t];                                       // non e' piu' in offerta sul sito
+      else Object.assign(m, info(c));
+    }
   }
   fs.writeFileSync(memF, JSON.stringify(mem, null, 1));
-  const righe = Object.entries(mem).sort((a, b) => ((a[1].pren || a[1].dal) < (b[1].pren || b[1].dal) ? -1 : 1));
-  coda.push({ to: PROMO_A, subject: `Promo No Sconto | Situazione vendite al ${dIt(day)}`, html: mailPromo(righe, pr.targhe.length, inizio, day) });
+  const tutte = Object.entries(mem);
+  if (!tutte.length) { console.log('Offerta della settimana: nessuna auto sul sito.'); return; }
+  const vendute = tutte.filter(([, m]) => m.venduta).sort((a, b) => ((a[1].pren || a[1].venduta) < (b[1].pren || b[1].venduta) ? -1 : 1));
+  const libere = tutte.filter(([, m]) => !m.venduta).sort((a, b) => (a[1].dal < b[1].dal ? -1 : a[1].dal > b[1].dal ? 1 : a[0] < b[0] ? -1 : 1));
+  coda.push({ to: PROMO_A, subject: `Offerta della settimana | Situazione al ${dIt(day)}`, html: mailPromo(vendute, libere, day) });
+  console.log(`Offerta della settimana: ${vendute.length} vendute, ${libere.length} libere.`);
 }
 
 /* Mail per la proprieta': impaginazione sobria e compatibile con Outlook (solo tabelle, colori pieni, niente immagini esterne). */
-function mailPromo(righe, totPromo, inizio, day) {
+function mailPromo(vendute, libere, day) {
   const F = 'font-family:Segoe UI,Calibri,Arial,sans-serif;';
   const BLU = '#0b2545', GRIGIO = '#5b6675', RIGA = '#e3e7ed', CHIARO = '#f4f6f9';
   const lungo = iso => new Date(iso + 'T12:00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const scontato = m => m.promo && m.prezzo && m.prezzo < m.promo;
-  const tot = righe.reduce((s, [, m]) => s + (m.prezzo || 0), 0);
-  const nuove = righe.filter(([, m]) => m.dal === day).length, sconti = righe.filter(([, m]) => scontato(m)).length;
-  const pct = totPromo ? Math.round((righe.length / totPromo) * 100) : 0;
+  const scontato = m => m.rif && m.prezzo && m.prezzo < m.rif;
+  const somma = l => l.reduce((s, [, m]) => s + (m.prezzo || 0), 0);
+  const totale = vendute.length + libere.length;
+  const nuove = vendute.filter(([, m]) => m.venduta === day).length, sconti = vendute.filter(([, m]) => scontato(m)).length;
+  const pct = totale ? Math.round((vendute.length / totale) * 100) : 0;
   const kpi = (val, lab) => `<td width="25%" align="center" bgcolor="${CHIARO}" style="${F}padding:14px 6px;border:4px solid #ffffff">
 <div style="font-size:22px;font-weight:bold;color:${BLU}">${val}</div><div style="font-size:11px;color:${GRIGIO};text-transform:uppercase;letter-spacing:.5px;padding-top:2px">${lab}</div></td>`;
   const th = (s, al) => `<td align="${al || 'left'}" bgcolor="${BLU}" style="${F}padding:8px 10px;font-size:11px;font-weight:bold;color:#ffffff;text-transform:uppercase;letter-spacing:.4px">${s}</td>`;
   const td = (s, al, extra) => `<td align="${al || 'left'}" valign="top" style="${F}padding:9px 10px;font-size:13px;color:#1d2733;border-bottom:1px solid ${RIGA};${extra || ''}">${s}</td>`;
-  const stato = m => (/uscita/i.test(m.stato) ? 'Consegnata' : esc(m.stato || ''));
-  const tab = righe.map(([t, m], i) => `<tr${i % 2 ? ` bgcolor="${CHIARO}"` : ''}>
-${td(esc(dIt(m.pren || m.dal).slice(0, 5)), 'left', 'white-space:nowrap')}
-${td(`<b>${esc(m.auto)}</b>${m.dal === day ? ` &nbsp;<span style="font-size:10px;font-weight:bold;color:#0a7a3d">NUOVA</span>` : ''}<br><span style="font-size:11px;color:${GRIGIO}">${esc(t)} · ${esc(m.modello)}</span>`)}
+  const titolo = s => `<tr><td style="${F}padding:18px 24px 6px;font-size:15px;font-weight:bold;color:${BLU}">${s}</td></tr>`;
+  const vettura = (t, m, nuova) => `<b>${esc(m.auto)}</b>${nuova ? ` &nbsp;<span style="font-size:10px;font-weight:bold;color:#0a7a3d">NUOVA</span>` : ''}<br><span style="font-size:11px;color:${GRIGIO}">${esc(t)} · ${esc(m.modello)}</span>`;
+  const piede = (n, tot, col) => `<tr><td colspan="${col}" style="${F}padding:10px;font-size:13px;font-weight:bold;color:${BLU};border-top:2px solid ${BLU}">Totale ${n} vetture</td>
+<td align="right" style="${F}padding:10px;font-size:13px;font-weight:bold;color:${BLU};border-top:2px solid ${BLU};white-space:nowrap">${eur(tot)}</td>`;
+  const tabV = vendute.map(([t, m], i) => `<tr${i % 2 ? ` bgcolor="${CHIARO}"` : ''}>
+${td(esc(dIt(m.pren || m.venduta).slice(0, 5)), 'left', 'white-space:nowrap')}
+${td(vettura(t, m, m.venduta === day))}
 ${td(esc(m.vend || 'n.d.'))}
-${td(stato(m), 'left', `font-size:12px;color:${GRIGIO}`)}
+${td(esc(m.stato || ''), 'left', `font-size:12px;color:${GRIGIO}`)}
 ${td(eur(m.prezzo), 'right', 'white-space:nowrap')}
-${td(scontato(m) ? `<b style="color:#b42318">−${eur(m.promo - m.prezzo)}</b>` : m.promo ? '<span style="color:#0a7a3d">Nessuno</span>' : 'n.d.', 'center', 'white-space:nowrap')}</tr>`).join('');
+${td(scontato(m) ? `<b style="color:#b42318">−${eur(m.rif - m.prezzo)}</b>` : m.rif ? '<span style="color:#0a7a3d">Nessuno</span>' : 'n.d.', 'center', 'white-space:nowrap')}</tr>`).join('');
+  const tabL = libere.map(([t, m], i) => `<tr${i % 2 ? ` bgcolor="${CHIARO}"` : ''}>
+${td(vettura(t, m, m.dal === day))}
+${td(esc(m.ubic || ''))}
+${td(esc(dIt(m.dal)), 'left', 'white-space:nowrap')}
+${td(eur(m.prezzo), 'right', 'white-space:nowrap')}</tr>`).join('');
   return `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#ffffff">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:16px 8px">
 <table role="presentation" width="680" cellpadding="0" cellspacing="0" style="max-width:680px;width:100%;border:1px solid ${RIGA}">
 <tr><td bgcolor="${BLU}" style="${F}padding:20px 24px">
 <div style="font-size:11px;color:#a9b8cc;letter-spacing:2px;text-transform:uppercase">Valentino Automobili · Vendite Usato</div>
-<div style="font-size:21px;font-weight:bold;color:#ffffff;padding-top:4px">Promo No Sconto · Situazione vendite</div>
+<div style="font-size:21px;font-weight:bold;color:#ffffff;padding-top:4px">Offerta della settimana · Situazione</div>
 <div style="font-size:13px;color:#d5deea;padding-top:2px">Aggiornamento di ${lungo(day)}</div></td></tr>
 <tr><td style="${F}padding:22px 24px 6px;font-size:14px;color:#1d2733;line-height:1.5">
-Buongiorno,<br>di seguito la situazione aggiornata delle vetture in promozione <b>PROMO - NO SCONTO</b>, attiva dal ${dIt(inizio)}, sulla base della stampa stock di questa mattina.</td></tr>
+Buongiorno,<br>di seguito la situazione delle vetture pubblicate sul sito come <b>OFFERTA DELLA SETTIMANA</b> (non scontabili), sulla base della stampa stock di questa mattina.</td></tr>
 <tr><td style="padding:10px 20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-${kpi(`${righe.length}<span style="font-size:13px;color:${GRIGIO};font-weight:normal"> / ${totPromo}</span>`, `Vendute (${pct}%)`)}${kpi(nuove, 'Nuove da ieri')}${kpi(eur(tot), 'Valore a listino')}${kpi(sconti, 'Sconti rilevati')}
+${kpi(`${vendute.length}<span style="font-size:13px;color:${GRIGIO};font-weight:normal"> / ${totale}</span>`, `Vendute (${pct}%)`)}${kpi(nuove, 'Nuove da ieri')}${kpi(libere.length, 'Ancora libere')}${kpi(sconti, 'Sconti rilevati')}
 </tr></table></td></tr>
-<tr><td style="padding:8px 24px 4px">${righe.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
-<tr>${th('Data')}${th('Vettura')}${th('Venditore')}${th('Stato')}${th('Prezzo', 'right')}${th('Sconto', 'center')}</tr>${tab}
-<tr><td colspan="4" style="${F}padding:10px;font-size:13px;font-weight:bold;color:${BLU};border-top:2px solid ${BLU}">Totale ${righe.length} vetture</td>
-<td align="right" style="${F}padding:10px;font-size:13px;font-weight:bold;color:${BLU};border-top:2px solid ${BLU};white-space:nowrap">${eur(tot)}</td><td style="border-top:2px solid ${BLU}"></td></tr></table>`
-    : `<p style="${F}font-size:14px;color:${GRIGIO}">Al momento nessuna vettura della promozione risulta prenotata.</p>`}</td></tr>
+${titolo('Vendute')}
+<tr><td style="padding:0 24px 4px">${vendute.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+<tr>${th('Data')}${th('Vettura')}${th('Venditore')}${th('Stato')}${th('Prezzo', 'right')}${th('Sconto', 'center')}</tr>${tabV}
+${piede(vendute.length, somma(vendute), 4)}<td style="border-top:2px solid ${BLU}"></td></tr></table>`
+    : `<p style="${F}font-size:14px;color:${GRIGIO};margin:4px 0">Al momento nessuna vettura in offerta risulta prenotata.</p>`}</td></tr>
+${titolo('Ancora libere')}
+<tr><td style="padding:0 24px 4px">${libere.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+<tr>${th('Vettura')}${th('Ubicazione')}${th('In offerta dal')}${th('Prezzo', 'right')}</tr>${tabL}
+${piede(libere.length, somma(libere), 3)}</tr></table>`
+    : `<p style="${F}font-size:14px;color:${GRIGIO};margin:4px 0">Tutte le vetture in offerta risultano prenotate.</p>`}</td></tr>
 <tr><td style="${F}padding:10px 24px 0;font-size:11px;color:${GRIGIO};line-height:1.5">
-Prezzi e venditori come da stampa stock del ${dIt(day)}. Lo sconto è la differenza tra il prezzo in stampa e il prezzo di promozione del ${dIt(inizio)}. Le prenotazioni registrate dopo l'emissione della stampa saranno riportate nell'aggiornamento successivo.</td></tr>
+Prezzi, ubicazioni e venditori come da stampa stock del ${dIt(day)}; prezzi comprensivi di passaggio. Lo sconto è la differenza tra il prezzo in stampa e il prezzo del giorno in cui la vettura è entrata in offerta (rilevazione dal 29/12/2026). Le prenotazioni registrate dopo l'emissione della stampa saranno riportate nell'aggiornamento successivo.</td></tr>
 <tr><td style="${F}padding:20px 24px 24px;font-size:14px;color:#1d2733;line-height:1.5">
 Cordiali saluti,<br><b>Giuseppe Cavalli</b><br><span style="font-size:12px;color:${GRIGIO}">Vendite Usato · Valentino Automobili</span></td></tr>
 </table></td></tr></table></body></html>`;

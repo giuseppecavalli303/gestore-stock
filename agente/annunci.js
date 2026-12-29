@@ -33,7 +33,9 @@ function dettagliAnnuncio(v) {
   return {
     cc: +(v && v.displacement) > 0 ? +v.displacement : 0,
     euro: euro ? 'Euro ' + euro[1].replace(/[.]$/, '') : '',
-    offerta: off ? `OFFERTA VALIDA CON PROGETTO VALORE ${vw ? 'VOLKSWAGEN ' : ''}${off[1]} MESI` : fin ? 'OFFERTA VALIDA CON FINANZIAMENTO' : ''
+    offerta: off ? `OFFERTA VALIDA CON PROGETTO VALORE ${vw ? 'VOLKSWAGEN ' : ''}${off[1]} MESI` : fin ? 'OFFERTA VALIDA CON FINANZIAMENTO' : '',
+    // "OFFERTA DELLA SETTIMANA" nella descrizione: auto non scontabili, seguite dalla mail mattutina a Sfregola e Valentino
+    settimana: /OFFERTA\s+DELLA\s+SETTIMANA/i.test(d)
   };
 }
 
